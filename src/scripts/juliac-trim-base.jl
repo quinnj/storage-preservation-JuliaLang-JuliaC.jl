@@ -231,8 +231,8 @@ end
     # A trimmed program can only call methods it compiled, so it cannot reach a logger that
     # is chosen at run time. Every record at `Info` and above goes to this logger instead.
     # It writes each record to `Core.stderr` in `SimpleLogger`'s layout. It shows strings,
-    # symbols, numbers, booleans, `nothing`, modules, and an exception's type and message,
-    # and any other value as its type. Backtraces are not shown, and `with_logger`,
+    # symbols, numbers, booleans, `nothing`, modules, types, and an exception's type and
+    # message, and any other value as its type. Backtraces are not shown, and `with_logger`,
     # `global_logger`, `maxlog` and `JULIA_DEBUG` have no effect.
     struct TrimmedLogger <: AbstractLogger end
 
@@ -274,6 +274,7 @@ end
         x isa Float64 ? print(io, x::Float64) :
         x isa Float32 ? print(io, x::Float32) :
         x isa Module ? print(io, x::Module) :
+        x isa DataType ? print(io, x::DataType) :
         x isa LogLevel ? print(io, x === Warn ? "Warning" : string(x::LogLevel)) :
         x isa Exception ? show_trimmed_exception(io, x) :
         x isa Tuple{Exception,Any} ? show_trimmed_exception(io, getfield(x, 1)) :
