@@ -75,7 +75,7 @@ end
     # 9. log records on stderr, at `Info` and above
     log = read(errfile, String)
     @test occursin("┌ Info: trimmed log\n│   n = 2\n│   path = /v1/status\n└ @ TrimmabilityProject ", log)
-    @test occursin("┌ Warning: caught\n│   exception = Core.ErrorException: boom\n└ @ TrimmabilityProject ", log)
+    @test occursin("┌ Warning: caught\n│   exception = Core.ErrorException: boom\n│   error_type = ErrorException\n└ @ TrimmabilityProject ", log)
     @test !occursin("debug records stay hidden", log)
 end
 

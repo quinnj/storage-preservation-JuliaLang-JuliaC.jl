@@ -105,7 +105,7 @@ function _test_logging(n::Int)
     try
         n > 100 || error("boom")
     catch e
-        @warn "caught" exception = e
+        @warn "caught" exception = e error_type = typeof(e)
     end
     @debug "debug records stay hidden"
 end
