@@ -477,16 +477,17 @@ end
     jlopts_src = joinpath(@__DIR__, "jloptions_check.jl")
     outdir = mktempdir()
     exeout = joinpath(outdir, "jlopts_exe")
+    opts = Dict("handle-signals" => "no", "threads" => "1", "heap-size-hint" => "512M")
+    if hasfield(Base.JLOptions, :heap_target_increment)
+        opts["heap-target-increment"] = "8M"
+    end
     img = JuliaC.ImageRecipe(
         file = jlopts_src,
         output_type = "--output-exe",
         project = TEST_PROJ,
         trim_mode = "safe",
         quiet = true,
-        jl_options = Dict(
-            "handle-signals" => "no",
-            "threads" => "1",
-        ),
+        jl_options = opts,
     )
     JuliaC.compile_products(img)
     link = JuliaC.LinkRecipe(image_recipe=img, outname=exeout, rpath=JuliaC.RPATH_BUNDLE)
@@ -500,6 +501,10 @@ end
     @test occursin("handle_signals=0", output)
     @test occursin("nthreads=1", output)
     @test occursin("nthreadpools=1", output)
+    @test occursin("heap_size_hint=536870912", output)
+    if haskey(opts, "heap-target-increment")
+        @test occursin("heap_target_increment=8388608", output)
+    end
 end
 
 @testset "jl_options applied at runtime (library)" begin

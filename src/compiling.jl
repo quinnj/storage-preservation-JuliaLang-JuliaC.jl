@@ -308,6 +308,8 @@ end
 
 const _SUPPORTED_JL_OPTIONS = Set([
     "handle-signals",
+    "heap-size-hint",
+    "heap-target-increment",
     "threads",
 ])
 
