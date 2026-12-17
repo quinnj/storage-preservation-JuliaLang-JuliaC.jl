@@ -40,14 +40,16 @@ ccall(:jl_set_module_uuid, Cvoid, (Any, NTuple{2, UInt64}), Base.__toplevel__, u
 #   --use-loaded-libs            : Enable Libdl.dlopen override to reuse existing loads.
 #   --scripts-dir <path>         : Directory containing build helper scripts.
 #   --export-abi <path>          : Emit JSON ABI spec
+#   --verify-only                : Mark verification complete instead of writing the image.
 #   --trim=<mode>                : One of: no | safe | unsafe | unsafe-warn. Trims the image.
-source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, trim_mode = let
+source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, trim_mode, verify_only = let
     source_path = ""
     output_type = ""
     add_ccallables = false
     use_loaded_libs = false
     scripts_dir = abspath(dirname(PROGRAM_FILE))
     export_abi = nothing
+    verify_only = false
     # Julia versions that write the image at exit take `--trim` themselves
     trim_mode = :trim in fieldnames(typeof(Base.JLOptions())) ? UInt8(Base.JLOptions().trim) : TRIM_NO
     it = Iterators.Stateful(ARGS)
@@ -70,6 +72,8 @@ source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_a
             add_ccallables = true
         elseif arg == "--use-loaded-libs"
             use_loaded_libs = true
+        elseif arg == "--verify-only"
+            verify_only = true
         elseif arg == "--export-abi"
             export_abi = popfirst!(it)
         elseif startswith(arg, "--trim=")
@@ -82,7 +86,7 @@ source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_a
         end
     end
     source_path == "" && error("Missing required --source <path>")
-    (source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, trim_mode)
+    (source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, trim_mode, verify_only)
 end
 
 # Load user code
@@ -273,6 +277,12 @@ function write_compiler_output()
 
     # Check that the code can be trimmed, in the world from before the overrides above
     verify_trim(code, verify_world)
+    if verify_only
+        GC.enable_finalizers(true)
+        trim_mode == TRIM_SAFE || error("--verify-only requires --trim=safe")
+        touch(path(opts.outputo == C_NULL ? opts.outputbc : opts.outputo))
+        return nothing
+    end
 
     # a heap with its IR stripped drops the roots of methods
     strip_ir = opts.strip_ir != 0

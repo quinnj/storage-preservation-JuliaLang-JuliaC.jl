@@ -71,6 +71,12 @@ julia --project -e "using JuliaC; JuliaC.main(ARGS)" -- \
   from the product and Julia versions. An explicit salt must match
   `[A-Za-z_][A-Za-z0-9_]*` and contain at most 8 characters.
 - `--trim[=mode]`: Enable code trimming (e.g. `--trim=safe`). Use `--trim=no` to disable.
+- `--verify-only`: With `--trim=safe`, check trimmability without compiling C
+  sources, linking or bundling. Specify the same output option as the full
+  build so the entry points match. On Julia with `Base.Compiler.write_image!`,
+  this stops after inference and verification. Older Julia versions need to
+  emit temporary unoptimized LLVM bitcode to run the verifier. A successful
+  check does not test native code generation, linking or runtime behavior.
 - `--compile-ccallable`: Export `ccallable` entrypoints (see C-callable section).
 - `--experimental`: Forwarded to Julia; required for `--trim` on some builds.
 - `--verbose`: Print underlying commands and timing.
