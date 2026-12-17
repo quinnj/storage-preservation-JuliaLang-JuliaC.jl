@@ -17,6 +17,7 @@ Base.@kwdef mutable struct ImageRecipe
     cpu_target::Union{String, Nothing} = nothing
     output_type::String = ""
     trim_mode::Union{String, Nothing} = nothing
+    verify_only::Bool = false
     add_ccallables::Bool = false
     # build options
     file::String = ""
@@ -105,6 +106,7 @@ function _print_usage(io::IO=stdout)
     println(io, "  --jl-option <key=value>     Set a Julia option using CLI syntax (supported: handle-signals=[yes/no], threads=[N])")
     println(io, "  --export-abi <file>         Emit type / function information for the ABI (in JSON format)")
     println(io, "  --experimental              Forwarded to Julia (needed for --trim)")
+    println(io, "  --verify-only               Check --trim=safe without linking or bundling")
     println(io, "  --verbose                   Print commands and timings")
     println(io, "  --quiet                     Suppress build output unless a step fails")
     println(io, "  --version                   Print juliac and julia version")
@@ -143,6 +145,8 @@ function _parse_cli_args(args::Vector{String})
             # Enable trim and parse mode for compile-time handling
             mode = split(arg, '='; limit=2)[2]
             image_recipe.trim_mode = mode
+        elseif arg == "--verify-only"
+            image_recipe.verify_only = true
         elseif arg == "--trim"
             image_recipe.trim_mode = "safe"
         elseif arg == "--experimental"
@@ -225,6 +229,7 @@ function _main_cli(args::Vector{String}; io::IO=stdout)
     end
     img, link, bun = _parse_cli_args(args)
     compile_products(img)
+    img.verify_only && return nothing
     link_products(link)
     bundle_products(bun)
 end
