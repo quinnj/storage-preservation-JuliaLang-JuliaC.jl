@@ -83,6 +83,22 @@ function run_with_suppressed_output(cmd::Base.AbstractCmd; quiet::Bool)
 end
 
 function compile_products(recipe::ImageRecipe)
+    if recipe.verify_only
+        recipe.trim_mode == "safe" || error("--verify-only requires --trim=safe")
+        recipe.export_abi === nothing || error("--verify-only cannot write an ABI specification")
+        hasfield(Base.JLOptions, :trim) ||
+            error("--verify-only requires a Julia version with trim support")
+        return mktempdir() do dir
+            _compile_products(recipe, joinpath(dir, "verified"))
+        end
+    end
+    if recipe.img_path == ""
+        recipe.img_path = joinpath(mktempdir(), "image.o.a")
+    end
+    return _compile_products(recipe, recipe.img_path)
+end
+
+function _compile_products(recipe::ImageRecipe, output::String)
     # Only strip IR / metadata if not `--trim=no`
     strip_args = String[]
     if is_trim_enabled(recipe)
@@ -96,7 +112,11 @@ function compile_products(recipe::ImageRecipe)
             push!(strip_args, "--trim=$(recipe.trim_mode)")
         end
     end
-    if recipe.output_type == "--output-bc"
+    if recipe.verify_only
+        # Unoptimized bitcode reaches Julia's trim verifier, then skips LLVM
+        # optimization and machine code emission. A .ji alone skips verification.
+        image_arg = "--output-unopt-bc"
+    elseif recipe.output_type == "--output-bc"
         image_arg = "--output-bc"
     else
         image_arg = "--output-o"
@@ -180,13 +200,9 @@ function compile_products(recipe::ImageRecipe)
     recipe.instantiated_project = tmp_project
     recipe.verbose && println("Precompilation took $((time_ns() - precompile_time)/1e9) s")
     # Compile the Julia code
-    if recipe.img_path == ""
-        tmpdir = mktempdir()
-        recipe.img_path = joinpath(tmpdir, "image.o.a")
-    end
     # Build command incrementally to guarantee proper token separation
     cmd = julia_cmd
-    cmd = `$cmd --project=$project_arg $(image_arg) $(recipe.img_path) --output-incremental=no`
+    cmd = `$cmd --project=$project_arg $(image_arg) $output --output-incremental=no`
     for a in strip_args
         cmd = `$cmd $a`
     end
@@ -225,6 +241,11 @@ function compile_products(recipe::ImageRecipe)
         end
     end
     recipe.verbose && println("Compilation took $((time_ns() - compile_time)/1e9) s")
+    if recipe.verify_only
+        # A source file can exit(0) before reaching the verifier.
+        isfile(output) || error("Trim verification did not complete for $(recipe.file)")
+        return nothing
+    end
     # Print compiled image size
     if recipe.verbose
         @assert isfile(recipe.img_path)

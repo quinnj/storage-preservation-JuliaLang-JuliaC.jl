@@ -81,3 +81,28 @@ end
         @test occursin("Failed to compile", combined)
     end
 end
+
+@testset "Verification without linking" begin
+    for mode in (nothing, "no", "unsafe", "unsafe-warn")
+        img = JuliaC.ImageRecipe(; file=TEST_SRC, trim_mode=mode, verify_only=true)
+        @test_throws "--verify-only requires --trim=safe" JuliaC.compile_products(img)
+    end
+    img = JuliaC.ImageRecipe(; file=TEST_SRC, trim_mode="safe", verify_only=true, export_abi="abi.json")
+    @test_throws "--verify-only cannot write" JuliaC.compile_products(img)
+    mktempdir() do dir
+        opts = ["--project", TEST_PROJ, "--output-exe", "check_app",
+                "--trim=safe", "--verify-only", "--quiet", "--bundle", dir]
+        good = run_juliac_capture([opts; TEST_SRC]; dir)
+        @test good.code == 0
+        @test isempty(good.out * good.err)
+        @test isempty(readdir(dir))
+        bad = run_juliac_capture([opts; joinpath(@__DIR__, "untrimmable.jl")]; dir)
+        @test bad.code != 0
+        @test occursin("unresolved call", bad.out * bad.err)
+        @test isempty(readdir(dir))
+
+        early = joinpath(dir, "exit.jl")
+        write(early, "exit(0)")
+        @test run_juliac_capture([opts; early]; dir).code != 0
+    end
+end
