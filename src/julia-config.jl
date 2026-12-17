@@ -93,7 +93,8 @@ function ldlibs(; framework::Bool=false, rpath::Bool=true)
             return "-L$(shell_escape(private_libDir()))"
         end
     else
-        return "-l$libname -lopenlibm"
+        # Newer versions of Julia do not ship openlibm.
+        return Base.libm_name == "libopenlibm" ? "-l$libname -lopenlibm" : "-l$libname"
     end
 end
 

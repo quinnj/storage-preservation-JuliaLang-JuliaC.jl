@@ -82,11 +82,24 @@ function run_with_suppressed_output(cmd::Base.AbstractCmd; quiet::Bool)
     end
 end
 
+# `Base.julia_cmd` forwards many codegen-relevant args by default. These affect the compiled
+# product(s), so we filter them and require these to be passed via `recipe.julia_args` instead.
+const SESSION_CODEGEN_OPTIONS = ("--code-coverage", "--track-allocation", "--check-bounds",
+                                 "--inline", "--min-optlevel", "--compile=")
+
+# `Base.julia_cmd`, without this session's code generation options (including `-O` and `-g`)
+function build_julia_cmd(; kwargs...)
+    cmd = Base.julia_cmd(; kwargs...)
+    return Cmd(filter(cmd.exec) do arg
+        !(any(opt -> startswith(arg, opt), SESSION_CODEGEN_OPTIONS) || occursin(r"^-[Og]\d$", arg))
+    end)
+end
+
 function compile_products(recipe::ImageRecipe)
     if recipe.verify_only
         recipe.trim_mode == "safe" || error("--verify-only requires --trim=safe")
         recipe.export_abi === nothing || error("--verify-only cannot write an ABI specification")
-        hasfield(Base.JLOptions, :trim) ||
+        isdefined(Base.Compiler, :write_image!) || hasfield(Base.JLOptions, :trim) ||
             error("--verify-only requires a Julia version with trim support")
         return mktempdir() do dir
             _compile_products(recipe, joinpath(dir, "verified"))
@@ -104,9 +117,8 @@ function _compile_products(recipe::ImageRecipe, output::String)
     if is_trim_enabled(recipe)
         push!(strip_args, "--strip-ir")
         push!(strip_args, "--strip-metadata")
-        # Detect trim support on 1.12 prereleases as well
-        supports_trim = (VERSION.major > 1 || VERSION.minor >= 12) || (:trim in fieldnames(typeof(Base.JLOptions())))
-        if supports_trim && recipe.trim_mode !== nothing
+        # Julia versions that write the image at exit take `--trim` themselves.
+        if hasfield(Base.JLOptions, :trim)
             # On 1.12 prereleases, --trim requires --experimental; harmless on stable
             push!(strip_args, "--experimental")
             push!(strip_args, "--trim=$(recipe.trim_mode)")
@@ -129,7 +141,7 @@ function _compile_products(recipe::ImageRecipe, output::String)
     if recipe.cpu_target === nothing
         recipe.cpu_target = get(ENV,"JULIA_CPU_TARGET", nothing)
     end
-    julia_cmd = `$(Base.julia_cmd(;cpu_target=recipe.cpu_target)) --startup-file=no --history-file=no`
+    julia_cmd = `$(build_julia_cmd(;cpu_target=recipe.cpu_target)) --startup-file=no --history-file=no`
     if recipe.cpu_target !== nothing
         precompile_cpu_target = String(first(split(recipe.cpu_target, [';',','])))
     else
@@ -186,7 +198,7 @@ function _compile_products(recipe::ImageRecipe, output::String)
         )
     end
 
-    inst_cmd = addenv(`$(Base.julia_cmd(cpu_target=precompile_cpu_target)) --project=$project_arg -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"`, env_overrides...)
+    inst_cmd = addenv(`$(build_julia_cmd(cpu_target=precompile_cpu_target)) --project=$project_arg -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"`, env_overrides...)
     recipe.verbose && println("Running: $inst_cmd")
     precompile_time = time_ns()
     if !run_with_suppressed_output(inst_cmd; quiet=recipe.quiet)
@@ -206,6 +218,9 @@ function _compile_products(recipe::ImageRecipe, output::String)
         cmd = `$cmd $a`
     end
     cmd = `$cmd $(joinpath(JuliaC.SCRIPTS_DIR, "juliac-buildscript.jl")) --scripts-dir $(JuliaC.SCRIPTS_DIR) --source $(abspath(recipe.file)) $(recipe.output_type)`
+    if is_trim_enabled(recipe)
+        cmd = `$cmd --trim=$(recipe.trim_mode)`
+    end
     if recipe.verify_only
         cmd = `$cmd --verify-only`
     end
