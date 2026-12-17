@@ -112,11 +112,7 @@ function _compile_products(recipe::ImageRecipe, output::String)
             push!(strip_args, "--trim=$(recipe.trim_mode)")
         end
     end
-    if recipe.verify_only
-        # Unoptimized bitcode reaches Julia's trim verifier, then skips LLVM
-        # optimization and machine code emission. A .ji alone skips verification.
-        image_arg = "--output-unopt-bc"
-    elseif recipe.output_type == "--output-bc"
+    if recipe.output_type == "--output-bc" && !recipe.verify_only
         image_arg = "--output-bc"
     else
         image_arg = "--output-o"
@@ -210,6 +206,9 @@ function _compile_products(recipe::ImageRecipe, output::String)
         cmd = `$cmd $a`
     end
     cmd = `$cmd $(joinpath(JuliaC.SCRIPTS_DIR, "juliac-buildscript.jl")) --scripts-dir $(JuliaC.SCRIPTS_DIR) --source $(abspath(recipe.file)) $(recipe.output_type)`
+    if recipe.verify_only
+        cmd = `$cmd --verify-only`
+    end
     if recipe.add_ccallables
         cmd = `$cmd --compile-ccallable`
     end
@@ -242,8 +241,10 @@ function _compile_products(recipe::ImageRecipe, output::String)
     end
     recipe.verbose && println("Compilation took $((time_ns() - compile_time)/1e9) s")
     if recipe.verify_only
-        # A source file can exit(0) before reaching the verifier.
-        isfile(output) || error("Trim verification did not complete for $(recipe.file)")
+        # Neither exit(0) in the source nor an unexpected full object file
+        # counts as reaching our verification hook.
+        isfile(output) && filesize(output) == 0 ||
+            error("Trim verification did not complete for $(recipe.file)")
         return nothing
     end
     # Print compiled image size

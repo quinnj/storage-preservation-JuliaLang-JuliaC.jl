@@ -28,14 +28,16 @@ end
 #   --compile-ccallable          : Export ccallable entrypoints (for shared libraries).
 #   --use-loaded-libs            : Enable Libdl.dlopen override to reuse existing loads.
 #   --scripts-dir <path>         : Directory containing build helper scripts.
+#   --verify-only                : Stop on successful safe trim verification.
 #   --export-abi <path>          : Emit JSON ABI spec
-source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi = let
+source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, verify_only = let
     source_path = ""
     output_type = ""
     add_ccallables = false
     use_loaded_libs = false
     scripts_dir = abspath(dirname(PROGRAM_FILE))
     export_abi = nothing
+    verify_only = false
     it = Iterators.Stateful(ARGS)
     for arg in it
         if startswith(arg, "--source=")
@@ -56,12 +58,14 @@ source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_a
             add_ccallables = true
         elseif arg == "--use-loaded-libs"
             use_loaded_libs = true
+        elseif arg == "--verify-only"
+            verify_only = true
         elseif arg == "--export-abi"
             export_abi = popfirst!(it)
         end
     end
     source_path == "" && error("Missing required --source <path>")
-    (source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi)
+    (source_path, output_type, add_ccallables, use_loaded_libs, scripts_dir, export_abi, verify_only)
 end
 
 # Load user code
@@ -148,6 +152,20 @@ if export_abi !== nothing
     Core.@latestworld
     open(export_abi, "w") do io
         write_abi_metadata(io)
+    end
+end
+
+if verify_only
+    # On this Julia the compiler calls the verifier once, during process
+    # shutdown, before creating native code. Dispatch to the existing verifier
+    # in its original world. An exception must reach the normal error handler.
+    @eval function Core.Compiler.verify_typeinf_trim(io::IO, infos::Vector{Any}, onlywarn::Bool)
+        onlywarn && error("--verify-only requires --trim=safe")
+        Core._call_in_world($(Base.get_world_counter()), Core.Compiler.verify_typeinf_trim, io, infos, onlywarn)
+        touch(unsafe_string(Base.JLOptions().outputo))
+        # Match the C driver's exit after trimming. Base.exit would start
+        # jl_atexit_hook again, recursively invoking the image builder.
+        ccall(:exit, Cvoid, (Cint,), 0)
     end
 end
 
