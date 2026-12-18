@@ -9,6 +9,18 @@ function run_juliac_cli(args::Vector{String}; dir=nothing)
     end
 end
 
+if JuliaC._JULIA_DECLARES_RUNTIME_LIBRARIES
+    @testset "stdlib library discovery" begin
+        @test isempty(JuliaC.stdlib_libraries("Dates"))
+        @test isempty(JuliaC.stdlib_libraries("MissingLibrary_jll"))
+        # Some builds link to a system libcurl instead of shipping their own.
+        shipped = Base.Linking.library_files(["libcurl"])
+        libs = JuliaC.stdlib_libraries("LibCURL_jll")
+        @test all(isfile, libs)
+        @test all(path -> any(lib -> samefile(path, lib), libs), shipped)
+    end
+end
+
 @testset "CLI app entrypoint (trim)" begin
     outdir = mktempdir()
     exename = "app"

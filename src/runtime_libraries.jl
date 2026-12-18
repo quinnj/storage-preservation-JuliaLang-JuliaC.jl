@@ -31,8 +31,14 @@ end
 Paths of the shared libraries that `stdlib` (e.g. `OpenBLAS_jll`) ships inside the Julia
 installation rather than as an artifact. Requires Julia 1.14.
 """
-stdlib_libraries(stdlib::AbstractString) =
-    Base.Linking.library_files(get(Vector{String}, PackageCompiler.jll_mapping, stdlib))
+function stdlib_libraries(stdlib::AbstractString)
+    endswith(stdlib, "_jll") || return String[]
+    # PackageCompiler 2.4.6 discovers libraries through each stdlib JLL.
+    if isdefined(PackageCompiler, :stdlib_jll_files)
+        return PackageCompiler.stdlib_jll_files(String(stdlib), PackageCompiler.julia_private_libdir())
+    end
+    return Base.Linking.library_files(get(Vector{String}, PackageCompiler.jll_mapping, stdlib))
+end
 
 """
     bundle_libraries(recipe::BundleRecipe, stdlibs) -> PackageCompiler.BundledLibraries
